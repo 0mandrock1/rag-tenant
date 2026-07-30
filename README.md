@@ -614,39 +614,49 @@ divides one 2.0 CPU budget between the two containers (API 1.5, Postgres 0.5):
 | | p50 | p95 | Throughput |
 | --- | --- | --- | --- |
 | API 2.0 CPU, Postgres uncapped | 160 ms | 390 ms | 40.1 req/s |
-| API 1.5 + Postgres 0.5 (2.0 total) | 320 ms | 680 ms | 30.4 req/s |
+| API 1.5 + Postgres 0.5 (2.0 total) | 320–410 ms | 680–780 ms | 27–30 req/s |
 
-Both runs: zero failures. Unloaded latency is unchanged between the two, as
-expected — a single request never saturates either allocation.
+Both configurations: zero failures. Unloaded latency is unchanged between the
+two, as expected — a single request never saturates either allocation.
+
+The stricter row is given as a range because it is the figure that moved most
+between repeats. Squeezing Postgres into half a core makes the run sensitive to
+whatever else the host is doing, and repeated runs landed between 27.0 and 30.4
+req/s. The primary row reproduced tightly by comparison: independent repeats
+gave 40.1 and 40.2 req/s, with p50 160 ms and 150 ms.
 
 **Caveats, which matter more than the numbers.** The measurement host was a
 16-core workstation with the containers cgroup-capped, not a genuine 2 vCPU
 VPS; throttling a large machine and running a small one are not the same thing
 for memory bandwidth or cache behaviour. The load generator ran on the same host
-outside the cap. An unrelated workload was present on the host during the
-stricter run, so that row is conservative; the primary run above was taken with
-the host otherwise idle.
+outside the cap, and light unrelated load was present during some repeats, which
+is the main reason the stricter row is quoted as a range rather than a point.
+Treat these as the shape of the service under concurrency — queue-bound, with
+the router's saving visible in both columns — rather than as a specification.
 
 ### A finding worth recording
 
-The first run of this benchmark did not produce a slow p95. It produced a **45%
-connection-error rate**, with the server logging `200 OK` for everything it
-managed to answer and no crash, no restart and no OOM kill to explain the rest.
+The first runs of this benchmark were three to four times slower than the
+numbers above, and the cause was not the service. It was onnxruntime:
+**it sizes its thread pool from the number of CPUs it can see, and inside a
+container that is the host's core count, not the cgroup quota.** Two uvicorn
+workers each spawned a host-width intra-op pool against a 2-CPU allocation and
+spent their budget on context switching.
 
-The cause was not the service but onnxruntime: **it sizes its thread pool from
-the number of CPUs it can see, and inside a container that is the host's core
-count, not the cgroup quota.** Two uvicorn workers each spawned a host-width
-pool — 86 threads contending for a 2-CPU allocation — and the resulting
-scheduling collapse showed up at the client as refused and reset connections
-rather than as slow responses.
+The symptom varied with how loaded the host was, which is what made it
+confusing at first. On a busy host it appeared as latency: aggregated p50
+1400 ms, p95 3300 ms at 10.2 req/s, with no failures and nothing in the logs.
+On an idle host the same misconfiguration collapsed into refused and reset
+connections instead, at 16.4 req/s. No crash, no restart, no OOM kill in either
+case.
 
 Pinning `threads=1` on the ONNX session, plus `OMP_NUM_THREADS=1` and its BLAS
 equivalents in the image, with worker count matched to the CPU allocation:
 
-| | Threads in container | Failures | Throughput |
+| | Aggregated p50 | Aggregated p95 | Throughput |
 | --- | --- | --- | --- |
-| Default threading | 86 | 45% connection errors | 16.4 req/s |
-| Threads pinned | 40 | 0 | 40.1 req/s |
+| Default threading | 1400 ms | 3300 ms | 10.2–16.4 req/s |
+| Threads pinned | 160 ms | 390 ms | 40.1 req/s |
 
 `os.cpu_count()` still reports 16 inside the container. Anything that sizes a
 pool from it — onnxruntime, OpenBLAS, a thread-pool executor — will make the
