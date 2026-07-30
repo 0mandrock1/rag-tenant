@@ -1,0 +1,11 @@
+PROMPT.md
+REPORT.md
+.venv/
+__pycache__/
+*.pyc
+.env
+corpus/
+.model-cache/
+.pytest_cache/
+.ruff_cache/
+loadtest/results/
