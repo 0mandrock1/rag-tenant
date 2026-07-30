@@ -1,0 +1,33 @@
+[project]
+name = "rag-tenant"
+version = "0.1.0"
+description = "Multi-tenant RAG service with tenant isolation enforced by Postgres row-level security"
+requires-python = ">=3.12"
+readme = "README.md"
+
+[project.optional-dependencies]
+# Only needed if ANTHROPIC_API_KEY is set; the default EchoGenerator has no
+# external dependency.
+anthropic = ["anthropic>=0.40"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: requires a running Postgres with migrations applied",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = [
+    "E501",
+    # `Depends(...)` in a parameter default is the FastAPI idiom.
+    "B008",
+    # Nested `with` is deliberate here: pool -> transaction -> cursor is a
+    # nesting of lifetimes, and flattening it hides which scope owns what.
+    "SIM117",
+]
