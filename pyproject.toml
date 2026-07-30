@@ -13,6 +13,11 @@ anthropic = ["anthropic>=0.40"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+# `python -m pytest` puts the working directory on sys.path but a bare `pytest`
+# does not, so without this the suite passes locally and fails in CI on an
+# import error. The package is not installed into the environment; it is run
+# from the checkout.
+pythonpath = ["."]
 markers = [
     "integration: requires a running Postgres with migrations applied",
 ]
