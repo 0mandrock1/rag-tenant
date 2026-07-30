@@ -1,0 +1,3 @@
+# Load-test only. Kept out of requirements-dev.txt so the test suite does not
+# pull gevent and flask.
+locust==2.46.2

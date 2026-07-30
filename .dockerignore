@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.git/
+.github/
+tests/
+.env
+PROMPT.md
+REPORT.md
+corpus/
+loadtest/

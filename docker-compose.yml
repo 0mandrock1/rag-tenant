@@ -1,0 +1,62 @@
+# A named project and a non-default host port, so this stack cannot collide
+# with anything else already running on the machine.
+name: rag-tenant
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: rag_tenant
+    ports:
+      - "${POSTGRES_HOST_PORT:-5442}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rag_tenant"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    # Sized for a 3 GB box shared with the API and the ONNX runtime.
+    command: >
+      postgres
+      -c shared_buffers=192MB
+      -c work_mem=8MB
+      -c max_connections=50
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://rag_app:${APP_ROLE_PASSWORD:-rag_app_password}@postgres:5432/rag_tenant
+      ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/rag_tenant
+      APP_ROLE_PASSWORD: ${APP_ROLE_PASSWORD:-rag_app_password}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-fastembed}
+      EMBEDDING_CACHE_DIR: /models
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      POOL_MAX_SIZE: ${POOL_MAX_SIZE:-8}
+    ports:
+      - "${API_HOST_PORT:-8080}:8000"
+    volumes:
+      # Persist the ONNX model across rebuilds; it is ~130 MB and there is no
+      # reason to re-download it on every image change.
+      - models:/models
+    deploy:
+      resources:
+        limits:
+          # The target deployment is 2 vCPU. Pinning it here means the load
+          # test in the README measures the machine the service is sized for
+          # rather than whatever host happens to be running the benchmark.
+          cpus: "2.0"
+          memory: 1800M
+
+volumes:
+  pgdata:
+  models:

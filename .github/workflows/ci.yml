@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    # The isolation suite is the point of this repository, so CI runs it
+    # against a real Postgres rather than settling for the unit tests. The
+    # pgvector image is used directly as a service container, which needs no
+    # extra setup step -- migration 001 creates the extension itself.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rag_tenant
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rag_tenant"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://rag_app:rag_app_password@localhost:5432/rag_tenant
+      ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/rag_tenant
+      APP_ROLE_PASSWORD: rag_app_password
+      # The deterministic offline backend: the isolation suite tests row
+      # visibility and must not be able to fail because a model download was
+      # slow. Vector dimensionality and the SQL are identical either way.
+      EMBEDDING_BACKEND: hash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Unit tests (no database)
+        run: pytest -m "not integration"
+
+      - name: Apply migrations
+        run: python -m rag_tenant.cli migrate
+
+      - name: Isolation suite (integration)
+        run: pytest -m integration -v
+
+      # A suite that passes whether or not the policy is there is decoration.
+      # Drop one and require red, then put it back.
+      - name: Isolation suite must fail with a policy dropped
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d rag_tenant \
+            -c "DROP POLICY chunks_tenant_isolation ON chunks;"
+          if pytest -m integration -q; then
+            echo "::error::isolation suite passed with chunks_tenant_isolation dropped"
+            exit 1
+          fi
+          echo "Isolation suite failed as required."
+          psql -h localhost -U postgres -d rag_tenant -f migrations/004_rls.sql
+
+      - name: Isolation suite green again after restoring the policy
+        run: pytest -m integration -q

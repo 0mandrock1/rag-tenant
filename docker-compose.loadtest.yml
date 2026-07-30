@@ -1,0 +1,21 @@
+# Overlay used to produce the load-test numbers in the README.
+#
+#     docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d
+#
+# docker-compose.yml caps the API at 2.0 CPUs but leaves Postgres uncapped,
+# which is right for deployment -- the database usually lives on its own host.
+# For a benchmark that claims "2 vCPU" that is too generous: on the target VPS
+# the API and the database share the same two cores. This overlay divides one
+# 2.0 CPU budget between them so the reported figures are not flattered by a
+# database running on cores the real box does not have.
+services:
+  api:
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+  postgres:
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
