@@ -9,20 +9,26 @@ pip install -r loadtest/requirements.txt
 
 ## Running it
 
-The numbers in the root README were produced with the CPU overlay, which
-divides one 2.0 CPU budget between the API and Postgres rather than capping
-only the API. `docker-compose.yml` on its own leaves Postgres uncapped, which
-is right for deployment — the database usually lives on its own host — but too
-generous for a figure that claims 2 vCPU.
+The headline numbers in the root README use `docker-compose.yml` as it ships:
+the API capped at 2.0 CPUs, Postgres uncapped. That matches how the service
+would actually be deployed, since the database usually lives on its own host.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build
+docker compose up -d --build
 
-KEY=$(python loadtest/seed.py --url http://127.0.0.1:8080)
+KEY=$(PYTHONPATH=. python loadtest/seed.py --url http://127.0.0.1:8080)
 
 locust -f loadtest/locustfile.py --headless \
   --users 20 --spawn-rate 5 --run-time 60s \
   --host http://127.0.0.1:8080 --api-key "$KEY" --only-summary
+```
+
+The root README also reports a stricter variant, which divides a single 2.0 CPU
+budget between the two containers so that nothing runs on cores a 2 vCPU box
+does not have:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build
 ```
 
 `make loadtest` does the seeding and the run in one step.
