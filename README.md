@@ -634,6 +634,18 @@ is the main reason the stricter row is quoted as a range rather than a point.
 Treat these as the shape of the service under concurrency — queue-bound, with
 the router's saving visible in both columns — rather than as a specification.
 
+A repro attempt against a shared, already-loaded 2-core production host
+(`nproc` = 2, `load average` ~7-8 from unrelated processes already running on
+the box) gave zero failures and the same class ordering -- hybrid slowest,
+`no_retrieval` fastest, router assertion never tripped -- but roughly half the
+throughput and 2-3x the latency of the table above (aggregated p50 ~420-500
+ms, ~20 req/s). That is host contention, not a code regression: the containers
+were competing for the same two physical cores against everything else
+already running on the box, which is not the idle/cgroup-capped workstation
+the headline numbers came from. The figures above are left as-is rather than
+replaced, since a noisy shared host is not a fair substitute for the original
+measurement conditions.
+
 ### A finding worth recording
 
 The first runs of this benchmark were three to four times slower than the
