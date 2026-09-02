@@ -259,7 +259,7 @@ def test_crafted_filters_and_embeddings_cannot_reach_another_tenant(
         "Project Halyard margin analysis: unit economics, discount floors and "
         "the renewal forecast for the enterprise segment. " * 6
     )
-    _ingest(client, alpha, "a1", "Alpha public FAQ about shipping times. " * 40)
+    alpha_doc = _ingest(client, alpha, "a1", "Alpha public FAQ about shipping times. " * 40)
     _ingest(client, bravo, "b1", bravo_text, title="Halyard Analysis")
 
     # Learn a real chunk id belonging to bravo, using the superuser view of the
@@ -323,6 +323,25 @@ def test_crafted_filters_and_embeddings_cannot_reach_another_tenant(
                 " (tenant_id, external_id, title, source, content_hash)"
                 " VALUES (%s, 'planted', '', '', 'x')",
                 (bravo.tenant_id,),
+            )
+    app_conn.rollback()
+
+    with app_conn.cursor() as cur:
+        cur.execute(
+            "SELECT set_config('app.tenant_id', %s, true)",
+            (str(alpha.tenant_id),),
+        )
+
+        # (f) Re-parenting: alpha owns this document (USING permits touching
+        # it) but tries to relabel it into bravo's namespace with UPDATE
+        # rather than INSERT. rag_app holds a plain UPDATE grant on
+        # `documents`, so only WITH CHECK stands between "editing my own row"
+        # and "moving my row into someone else's tenant".
+        alpha_doc_id = alpha_doc["document_id"]
+        with pytest.raises(pg_errors.InsufficientPrivilege):
+            cur.execute(
+                "UPDATE documents SET tenant_id = %s WHERE document_id = %s",
+                (bravo.tenant_id, alpha_doc_id),
             )
     app_conn.rollback()
 
